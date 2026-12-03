@@ -167,6 +167,40 @@ if [ "$REFRESH" -eq 0 ]; then
 [ -n "$TOKEN" ] || fail 'A machine token is required'
 fi
 
+ensure_ntp() {
+  if [ "$MANAGER" = systemd ] && command -v timedatectl >/dev/null 2>&1; then
+    local ntp_state
+    ntp_state=$(timedatectl show -p NTP --value 2>/dev/null || timedatectl status 2>/dev/null | awk -F': ' '/NTP service:/{print $2}')
+    if [ "$ntp_state" = yes ] || [ "$ntp_state" = active ]; then
+      return 0
+    fi
+    if systemctl list-unit-files chrony.service 2>/dev/null | grep -q '^chrony\.service'; then
+      systemctl enable --now chrony >/dev/null 2>&1 || true
+      chronyc makestep >/dev/null 2>&1 || true
+      return 0
+    fi
+    if systemctl list-unit-files systemd-timesyncd.service 2>/dev/null | grep -q '^systemd-timesyncd\.service'; then
+      systemctl enable --now systemd-timesyncd >/dev/null 2>&1 || true
+      timedatectl set-ntp true >/dev/null 2>&1 || true
+      return 0
+    fi
+    if command -v apt-get >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 && \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq chrony >/dev/null 2>&1 && \
+        systemctl enable --now chrony >/dev/null 2>&1 && \
+        chronyc makestep >/dev/null 2>&1 || true
+    elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
+      (dnf install -y -q chrony || yum install -y -q chrony) >/dev/null 2>&1 && \
+        systemctl enable --now chronyd >/dev/null 2>&1 && \
+        chronyc makestep >/dev/null 2>&1 || true
+    fi
+  elif [ "$MANAGER" = openrc ] && command -v rc-service >/dev/null 2>&1; then
+    if ! rc-service chronyd status >/dev/null 2>&1 && command -v apk >/dev/null 2>&1; then
+      apk add --no-cache chrony >/dev/null 2>&1 && rc-update add chronyd default >/dev/null 2>&1 && rc-service chronyd start >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
 install_updater() {
   # Core replacement and health/rollback have completed. Explicitly unlock
   # before launching the daemon; OpenRC children may inherit descriptor 9.
@@ -418,6 +452,7 @@ if [ "$UPGRADE" -eq 1 ]; then
     fi
   done
   install_updater
+  ensure_ntp
   printf 'Upgraded %s (%s); node configuration preserved and old installer backups cleaned.\n' "$VERSION" "$MANAGER"
   exit 0
 fi
@@ -494,4 +529,5 @@ UNIT
   [ "$READY" -eq 1 ] || fail 'Node did not reach healthy machine state after install; inspect /var/log/caddy.err'
 fi
 install_updater
+ensure_ntp
 printf 'Installed %s. Configuration: /etc/caddy. Management: caddyctl\n' "$VERSION"
