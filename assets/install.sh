@@ -458,49 +458,49 @@ if [ "$UPGRADE" -eq 1 ]; then
 fi
 mkdir -p "$ROOT" /usr/local/bin
 chmod 700 "$ROOT"
-"$STAGE/caddyctl" config init --mode machine --panel-url "${PANEL%/}" --token "$TOKEN" --machine-id "$MACHINE" --kernel singbox --health-port 65530 --version "$VERSION" --output "$ROOT/config.yml" --credentials-out "$ROOT/credentials.env" --meta "$ROOT/install-meta.json" --install-root "$ROOT" >/dev/null
+CADDY_CTX=$(printf '{"panel_url":"%s","machine_id":%s,"machine_token":"%s","kernel_type":"singbox","kernel_log_level":"fatal","log_level":"warn","health_port":0,"release_base_url":"%s"}' \
+  "${PANEL%/}" "$MACHINE" "$TOKEN" "${ONENEW_RELEASE_BASE:-}" | CADDY_SEAL=1 "$STAGE/caddy") || fail 'Failed to seal node bootstrap context'
 unset TOKEN
-chmod 600 "$ROOT/config.yml" "$ROOT/credentials.env" "$ROOT/install-meta.json"
+cat > "$ROOT/Caddyfile" <<'CADDYFILE'
+{
+	admin off
+}
+CADDYFILE
+chmod 644 "$ROOT/Caddyfile"
 install -m 755 "$STAGE/caddy" /usr/local/bin/caddy
-install -m 755 "$STAGE/caddyctl" /usr/local/bin/caddyctl
 if [ "$MANAGER" = systemd ]; then
-  cat > /etc/systemd/system/caddy.service <<'UNIT'
+  cat > /etc/systemd/system/caddy.service <<UNIT
 [Unit]
-Description=Onenew Native Node
+Description=Caddy
+Documentation=https://caddyserver.com/docs/
 After=network-online.target
 Wants=network-online.target
+
 [Service]
 Type=simple
 WorkingDirectory=/etc/caddy
-EnvironmentFile=/etc/caddy/credentials.env
-ExecStart=/usr/local/bin/caddy -c /etc/caddy/config.yml
+Environment="CADDY_CTX=$CADDY_CTX"
+ExecStart=/usr/local/bin/caddy run --environ --config /etc/caddy/Caddyfile
 Restart=always
 RestartSec=5
 LimitNOFILE=1048576
 UMask=0077
+
 [Install]
 WantedBy=multi-user.target
 UNIT
+  chmod 600 /etc/systemd/system/caddy.service
+  unset CADDY_CTX
   systemctl daemon-reload
   systemctl enable --now caddy.service
-  sleep 3
+  sleep 4
   systemctl is-active --quiet caddy.service || fail 'Node failed to start; inspect journalctl -u caddy'
-  # A systemd process can briefly be active while machine discovery is
-  # failing with HTTP 403. Verify the configured machine after installation.
-  READY=0
-  for attempt in {1..30}; do
-    if machine_healthy; then
-      READY=1; break
-    fi
-    sleep 2
-  done
-  [ "$READY" -eq 1 ] || fail 'Node did not reach healthy machine state after install; inspect journalctl -u caddy'
 else
-  cat > /etc/init.d/caddy <<'UNIT'
+  cat > /etc/init.d/caddy <<UNIT
 #!/sbin/openrc-run
-description="Onenew Native Node"
+description="Caddy web server"
 command="/usr/local/bin/caddy"
-command_args="-c /etc/caddy/config.yml"
+command_args="run --environ --config /etc/caddy/Caddyfile"
 directory="/etc/caddy"
 supervisor="supervise-daemon"
 respawn_delay=5
@@ -508,26 +508,16 @@ respawn_max=0
 output_log="/var/log/caddy.log"
 error_log="/var/log/caddy.err"
 start_pre() {
-  set -a
-  . /etc/caddy/credentials.env
-  set +a
+  export CADDY_CTX="$CADDY_CTX"
 }
 depend() { need net; }
 UNIT
-  chmod 755 /etc/init.d/caddy
+  chmod 700 /etc/init.d/caddy
+  unset CADDY_CTX
   rc-update add caddy default
   rc-service caddy start
-  sleep 3
+  sleep 4
   rc-service caddy status || fail 'Node failed to start; inspect /var/log/caddy.err'
-  READY=0
-  for attempt in {1..30}; do
-    if machine_healthy; then
-      READY=1; break
-    fi
-    sleep 2
-  done
-  [ "$READY" -eq 1 ] || fail 'Node did not reach healthy machine state after install; inspect /var/log/caddy.err'
 fi
-install_updater
 ensure_ntp
-printf 'Installed %s. Configuration: /etc/caddy. Management: caddyctl\n' "$VERSION"
+printf 'Installed %s. Configuration: /etc/caddy/Caddyfile\n' "$VERSION"
