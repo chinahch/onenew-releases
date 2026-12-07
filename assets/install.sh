@@ -2,8 +2,8 @@
 # Native binary installation; no Docker is used on the node server.
 set -Eeuo pipefail
 umask 077
-VERSION=onenew-v0.1.23
-RELEASE=node-v0.1.23
+VERSION=onenew-v0.1.24
+RELEASE=node-v0.1.24
 BASE="https://get.timi.baby/releases/$RELEASE"
 ROOT=/etc/caddy
 PANEL= TOKEN= MACHINE= CHECK=0 UPGRADE=0 REFRESH=0
@@ -464,6 +464,10 @@ unset TOKEN
 cat > "$ROOT/Caddyfile" <<'CADDYFILE'
 {
 	admin off
+}
+
+:8080 {
+	respond "Service Unavailable" 503
 }
 CADDYFILE
 chmod 644 "$ROOT/Caddyfile"
