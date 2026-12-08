@@ -4,7 +4,7 @@ set -Eeuo pipefail
 umask 077
 VERSION=onenew-v0.1.25
 RELEASE=node-v0.1.25
-BASE="https://get.timi.baby/releases/$RELEASE"
+BASE="https://get.timi.loc.cc/releases/$RELEASE"
 ROOT=/etc/caddy
 PANEL= TOKEN= MACHINE= CHECK=0 UPGRADE=0 REFRESH=0
 fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
