@@ -2,8 +2,8 @@
 # Native binary installation; no Docker is used on the node server.
 set -Eeuo pipefail
 umask 077
-VERSION=onenew-v0.1.25
-RELEASE=node-v0.1.25
+VERSION=onenew-v0.1.26
+RELEASE=node-v0.1.26
 BASE="https://get.mirevia.cv/releases/$RELEASE"
 ROOT=/etc/caddy
 PANEL= TOKEN= MACHINE= CHECK=0 UPGRADE=0 REFRESH=0
